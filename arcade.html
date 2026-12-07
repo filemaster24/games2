@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Arcade</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+  body { background-color: #121212; color: #f0f0f0; display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 20px; }
+  h1 { margin-bottom: 15px; color: #00ffcc; letter-spacing: 2px; text-transform: uppercase; }
+  
+  /* Navigation Tabs */
+  .nav { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; justify-content: center; }
+  .nav button { background: #1f1f1f; color: #fff; border: 2px solid #333; padding: 10px 18px; border-radius: 8px; cursor: pointer; font-size: 16px; font-weight: bold; transition: 0.2s; }
+  .nav button:hover { border-color: #00ffcc; }
+  .nav button.active { background: #00ffcc; color: #121212; border-color: #00ffcc; }
+
+  /* Game Containers */
+  .game-section { display: none; flex-direction: column; align-items: center; background: #1e1e1e; padding: 25px; border-radius: 12px; box-shadow: 0 8px 20px rgba(0,0,0,0.5); max-width: 500px; width: 100%; }
+  .game-section.active { display: flex; }
+  canvas { background: #000; border: 2px solid #444; border-radius: 6px; margin: 15px 0; }
+  .controls { margin-top: 10px; font-size: 14px; color: #aaa; text-align: center; }
+  .btn-action { background: #ff007f; color: white; border: none; padding: 10px 20px; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 10px; }
+  .btn-action:hover { background: #e60073; }
+  .score-board { font-size: 20px; font-weight: bold; color: #ffcc00; }
+
+  /* Tic-Tac-Toe Grid */
+  .ttt-grid { display: grid; grid-template-columns: repeat(3, 90px); gap: 8px; margin: 15px 0; }
+  .ttt-cell { width: 90px; height: 90px; background: #2c2c2c; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 42px; font-weight: bold; cursor: pointer; user-select: none; }
+  .ttt-cell:hover { background: #383838; }
+
+  /* Rock Paper Scissors */
+  .rps-buttons { display: flex; gap: 15px; margin: 20px 0; }
+  .rps-btn { font-size: 36px; padding: 15px 25px; background: #2c2c2c; border: 2px solid #444; border-radius: 10px; cursor: pointer; transition: 0.2s; }
+  .rps-btn:hover { transform: scale(1.1); border-color: #00ffcc; }
+  .rps-result { font-size: 18px; text-align: center; min-height: 50px; }
+</style>
+</head>
+<body>
+
+  <h1>🕹️ Mini Arcade</h1>
+
+  <div class="nav">
+    <button class="active" onclick="switchGame('snake', this)">🐍 Snake</button>
+    <button onclick="switchGame('breakout', this)">🧱 Brick Breaker</button>
+    <button onclick="switchGame('ttt', this)">❌ Tic-Tac-Toe</button>
+    <button onclick="switchGame('rps', this)">✂️ Rock Paper Scissors</button>
+  </div>
+
+  <!-- 1. SNAKE -->
+  <div id="snake" class="game-section active">
+    <div class="score-board">Score: <span id="snakeScore">0</span></div>
+    <canvas id="snakeCanvas" width="360" height="360"></canvas>
+    <div class="controls">Use <b>Arrow Keys</b> to move.</div>
+    <button class="btn-action" onclick="initSnake()">Restart Snake</button>
+  </div>
+
+  <!-- 2. BRICK BREAKER -->
+  <div id="breakout" class="game-section">
+    <div class="score-board">Score: <span id="breakoutScore">0</span></div>
+    <canvas id="breakoutCanvas" width="400" height="320"></canvas>
+    <div class="controls">Move mouse or use <b>Left/Right Arrows</b>.</div>
+    <button class="btn-action" onclick="initBreakout()">Restart Breaker</button>
+  </div>
+
+  <!-- 3. TIC-TAC-TOE -->
+  <div id="ttt" class="game-section">
+    <div class="score-board" id="tttStatus">Your Turn (X)</div>
+    <div class="ttt-grid" id="tttGrid"></div>
+    <button class="btn-action" onclick="initTTT()">Reset Board</button>
+  </div>
+
+  <!-- 4. ROCK PAPER SCISSORS -->
+  <div id="rps" class="game-section">
+    <div class="score-board">You: <span id="rpsPlayer">0</span> | CPU: <span id="rpsCpu">0</span></div>
+    <div class="rps-buttons">
+      <button class="rps-btn" onclick="playRPS('🪨')">🪨</button>
+      <button class="rps-btn" onclick="playRPS('📄')">📄</button>
+      <button class="rps-btn" onclick="playRPS('✂️')">✂️</button>
+    </div>
+    <div class="rps-result" id="rpsResult">Pick your weapon!</div>
+  </div>
+
+<script>
+  let activeGame = 'snake';
+  let snakeInterval, breakoutAnim;
+
+  // --- NAVIGATION ---
+  function switchGame(gameId, btn) {
+    activeGame = gameId;
+    document.querySelectorAll('.game-section').forEach(sec => sec.classList.remove('active'));
+    document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+    document.getElementById(gameId).classList.add('active');
+    btn.classList.add('active');
+
+    clearInterval(snakeInterval);
+    cancelAnimationFrame(breakoutAnim);
+
+    if (gameId === 'snake') initSnake();
+    if (gameId === 'breakout') initBreakout();
+    if (gameId === 'ttt') initTTT();
+  }
+
+  // --- 1. SNAKE GAME ---
+  const sCanvas = document.getElementById('snakeCanvas');
+  const sCtx = sCanvas.getContext('2d');
+  const box = 18;
+  let snake, food, sDir, sScore;
+
+  document.addEventListener('keydown', e => {
+    if (activeGame === 'snake') {
+      if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) e.preventDefault();
+      if (e.key === 'ArrowLeft' && sDir !== 'RIGHT') sDir = 'LEFT';
+      if (e.key === 'ArrowUp' && sDir !== 'DOWN') sDir = 'UP';
+      if (e.key === 'ArrowRight' && sDir !== 'LEFT') sDir = 'RIGHT';
+      if (e.key === 'ArrowDown' && sDir !== 'UP') sDir = 'DOWN';
+    }
+  });
+
+  function initSnake() {
+    clearInterval(snakeInterval);
+    snake = [{ x: 9 * box, y: 10 * box }];
+    sDir = 'RIGHT';
+    sScore = 0;
+    document.getElementById('snakeScore').innerText = sScore;
+    spawnFood();
+    snakeInterval = setInterval(drawSnake, 110);
+  }
+
+  function spawnFood() {
+    food = {
+      x: Math.floor(Math.random() * (sCanvas.width / box)) * box,
+      y: Math.floor(Math.random() * (sCanvas.height / box)) * box
+    };
+  }
+
+  function drawSnake() {
+    sCtx.fillStyle = '#000';
+    sCtx.fillRect(0, 0, sCanvas.width, sCanvas.height);
+
+    for (let i = 0; i < snake.length; i++) {
+      sCtx.fillStyle = i === 0 ? '#00ffcc' : '#00997a';
+      sCtx.fillRect(snake[i].x, snake[i].y, box - 1, box - 1);
+    }
+
+    sCtx.fillStyle = '#ff007f';
+    sCtx.fillRect(food.x, food.y, box - 1, box - 1);
+
+    let headX = snake[0].x;
+    let headY = snake[0].y;
+
+    if (sDir === 'LEFT') headX -= box;
+    if (sDir === 'UP') headY -= box;
+    if (sDir === 'RIGHT') headX += box;
+    if (sDir === 'DOWN') headY += box;
+
+    if (headX === food.x && headY === food.y) {
+      sScore++;
+      document.getElementById('snakeScore').innerText = sScore;
+      spawnFood();
+    } else {
+      snake.pop();
+    }
+
+    let newHead = { x: headX, y: headY };
+
+    if (headX < 0 || headY < 0 || headX >= sCanvas.width || headY >= sCanvas.height ||
+        snake.some(seg => seg.x === newHead.x && seg.y === newHead.y)) {
+      clearInterval(snakeInterval);
+      sCtx.fillStyle = 'white';
+      sCtx.font = '28px Arial';
+      sCtx.fillText('GAME OVER', 95, 180);
+      return;
+    }
+    snake.unshift(newHead);
+  }
+
+  // --- 2. BRICK BREAKER ---
+  const bCanvas = document.getElementById('breakoutCanvas');
+  const bCtx = bCanvas.getContext('2d');
+  let ballX, ballY, dx, dy, paddleX, bricks, bScore, rightPressed = false, leftPressed = false;
+  const paddleW = 75, paddleH = 10, ballR = 7;
+  const rowCount = 4, colCount = 6, brickW = 54, brickH = 16, brickPad = 8, brickOffsetTop = 30, brickOffsetLeft = 18;
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Right' || e.key === 'ArrowRight') rightPressed = true;
+    if (e.key === 'Left' || e.key === 'ArrowLeft') leftPressed = true;
+  });
+  document.addEventListener('keyup', e => {
+    if (e.key === 'Right' || e.key === 'ArrowRight') rightPressed = false;
+    if (e.key === 'Left' || e.key === 'ArrowLeft') leftPressed = false;
+  });
+  bCanvas.addEventListener('mousemove', e => {
+    let rect = bCanvas.getBoundingClientRect();
+    let relX = e.clientX - rect.left;
+    if (relX > 0 && relX < bCanvas.width) paddleX = relX - paddleW / 2;
+  });
+
+  function initBreakout() {
+    cancelAnimationFrame(breakoutAnim);
+    ballX = bCanvas.width / 2;
+    ballY = bCanvas.height - 30;
+    dx = 3; dy = -3;
+    paddleX = (bCanvas.width - paddleW) / 2;
+    bScore = 0;
+    document.getElementById('breakoutScore').innerText = bScore;
+    bricks = [];
+    for (let c = 0; c < colCount; c++) {
+      bricks[c] = [];
+      for (let r = 0; r < rowCount; r++) bricks[c][r] = { x: 0, y: 0, status: 1 };
+    }
+    drawBreakout();
+  }
+
+  function drawBreakout() {
+    bCtx.clearRect(0, 0, bCanvas.width, bCanvas.height);
+
+    // Bricks
+    for (let c = 0; c < colCount; c++) {
+      for (let r = 0; r < rowCount; r++) {
+        if (bricks[c][r].status === 1) {
+          let bX = c * (brickW + brickPad) + brickOffsetLeft;
+          let bY = r * (brickH + brickPad) + brickOffsetTop;
+          bricks[c][r].x = bX;
+          bricks[c][r].y = bY;
+          bCtx.fillStyle = r % 2 === 0 ? '#00ffcc' : '#ff007f';
+          bCtx.fillRect(bX, bY, brickW, brickH);
+        }
+      }
+    }
+
+    // Ball
+    bCtx.beginPath();
+    bCtx.arc(ballX, ballY, ballR, 0, Math.PI * 2);
+    bCtx.fillStyle = '#ffcc00';
+    bCtx.fill();
+    bCtx.closePath();
+
+    // Paddle
+    bCtx.fillStyle = '#ffffff';
+    bCtx.fillRect(paddleX, bCanvas.height - paddleH - 5, paddleW, paddleH);
+
+    // Collision
+    for (let c = 0; c < colCount; c++) {
+      for (let r = 0; r < rowCount; r++) {
+        let b = bricks[c][r];
+        if (b.status === 1 && ballX > b.x && ballX < b.x + brickW && ballY > b.y && ballY < b.y + brickH) {
+          dy = -dy;
+          b.status = 0;
+          bScore++;
+          document.getElementById('breakoutScore').innerText = bScore;
+          if (bScore === rowCount * colCount) {
